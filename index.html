@@ -169,6 +169,24 @@ function mostrar(r) {
     <p class="nota">Consulta realizada em ${new Date().toLocaleString('pt-BR')}. O CPF é exibido parcialmente para proteção de dados pessoais (LGPD).</p>`;
 }
 
+/* Fonte oficial: banco de dados CONSEG (API). Se a API falhar, usa a planilha publicada. */
+const API = 'https://conseg-api.adm-009.workers.dev';
+const brData = iso => iso ? iso.slice(0, 10).split('-').reverse().join('/') : '';
+const brHora = iso => iso ? brData(iso) + (iso.length > 10 ? ' ' + iso.slice(11, 16) : '') : '';
+async function consultarBanco(c, k) {
+  try {
+    const res = await fetch(`${API}/api/validar?c=${encodeURIComponent(c)}&k=${encodeURIComponent(k)}`, { cache: 'no-store' });
+    if (!res.ok) return undefined;
+    const d = await res.json();
+    if (!d.encontrado) return null;
+    const h = d.carga_horas;
+    return { numero: d.numero, curso: d.curso, aluno: d.aluno, cpf: d.cpf,
+      carga_horaria: h === 4 ? '4 horas/aula' : `${h} horas`, data_realizacao: d.realizacao, local: d.local,
+      emissao: brData(d.emitido_em), validade: `${d.validade_meses || 24} meses`, situacao: d.situacao === 'revogado' ? 'Cancelado' : 'Válido',
+      assinado_por: d.assinatura?.por || '', assinado_em: brHora(d.assinatura?.em), via_consulta: d.via_consulta_drive_id || '' };
+  } catch (e) { return undefined; }
+}
+
 let cache = null;
 async function carregar() {
   if (cache) return cache;
@@ -183,7 +201,9 @@ async function validar(c, k) {
   $('#c').value = c; $('#k').value = k;
   $('#resultado').innerHTML = '<div class="carregando">Consultando registro…</div>';
   try {
-    const lista = await carregar();
+    const r = await consultarBanco(c, k);
+    if (r !== undefined) return mostrar(r);
+    const lista = await carregar();   // reserva: planilha publicada
     mostrar(lista.find(r => r.numero.toUpperCase() === c && r.codigo.toUpperCase() === k));
   } catch (e) {
     $('#resultado').innerHTML = status('warn', '!', 'Não foi possível consultar agora', 'Tente novamente em alguns instantes.');
